@@ -12,6 +12,50 @@ The pipeline is completely dynamic. You can easily switch between LLM Providers 
 4. **Layer 4: Analysis Workforce** (`CrewAI`) - A specialized team of agents (e.g., HR Auditor and Employee Relations) that actively search the knowledge base to answer the user's exact query and draft an initial response.
 5. **Layer 5: Adversarial Sandbox** (`AutoGen v0.4`) - A multi-agent debate (e.g., Corporate Lawyer vs. HR Specialist) that stress-tests the CrewAI draft to ensure legal compliance and accuracy before the final answer is shown to the user.
 
+### 🔄 System Flow Diagram
+
+![System Architecture](image.png)
+
+```mermaid
+graph TD
+    %% Styling
+    classDef pythonCore fill:#306998,stroke:#FFD43B,stroke-width:2px,color:#fff;
+    classDef cloudAPI fill:#e8f4f8,stroke:#2b6cb0,stroke-width:2px,color:#1a365d;
+    classDef database fill:#f0fff4,stroke:#2f855a,stroke-width:2px,color:#1c4532;
+
+    %% Flow
+    User([User / Enterprise App]) -->|REST API / SSE| FastAPI
+    FastAPI[API & State Management]:::pythonCore --> SK
+
+    subgraph "Python Orchestration Core"
+        SK[1. Semantic Kernel\nGateway/Memory]:::pythonCore --> Router
+        
+        Router{2. LangChain Router\nState Machine}:::pythonCore
+        
+        Router -->|Route: Context Need| LlamaIndex[3. LlamaIndex\nData Engine]:::pythonCore
+        Router -->|Route: Execution| Crew[4. CrewAI\nTask Delegation]:::pythonCore
+        
+        LlamaIndex -.->|Context Provided via Tool| Crew
+        
+        Crew -->|Draft Report| AutoGen[5. AutoGen v0.4\nAdversarial Sandbox]:::pythonCore
+    end
+
+    %% Cloud APIs
+    subgraph "Free-Tier Cloud APIs & Storage"
+        Router -.->|Inference| Groq1[Groq: llama-3.1-8b-instant]:::cloudAPI
+        
+        LlamaIndex -.->|Parsing| Parse[LlamaParse API]:::cloudAPI
+        LlamaIndex -.->|Embeddings| Gemini1[Google AI: gemini-embedding]:::cloudAPI
+        Gemini1 --> Pinecone[(Pinecone Serverless\nVector Index)]:::database
+        
+        Crew -.->|Deep Reasoning| Groq2[Groq: llama-3.3-70b-versatile]:::cloudAPI
+        
+        AutoGen -.->|Debate Engine| Groq3[Groq: llama-3.3-70b-versatile]:::cloudAPI
+    end
+
+    AutoGen --> Final([Validated Enterprise Report])
+```
+
 ## ⚙️ Configuration & Features
 
 The system separates the **FastAPI Engine** (`src/`) from the **Domain Logic** (`configs/`). 
