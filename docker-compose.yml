@@ -1,0 +1,44 @@
+version: '3.8'
+
+services:
+  client_default:
+    build: .
+    container_name: rag_client_default
+    environment:
+      - RAG_PARSER=llamaparse
+      - RAG_EMBEDDINGS=google_ai
+      - CLIENT_CONFIG_PATH=${CLIENT_CONFIG_PATH:-configs/domain_template_v1.yaml}
+      - PINECONE_INDEX_NAME=${PINECONE_INDEX_NAME:-enterprise-index}
+      - LAYER3_CONFIG=${LAYER3_CONFIG:-A}
+      # The following must be provided in your local .env file
+      - LLAMAINDEX_API_KEY=${LLAMAINDEX_API_KEY}
+      - GOOGLE_GENAI_API_KEY=${GOOGLE_GENAI_API_KEY}
+      - PINECONE_API_KEY=${PINECONE_API_KEY}
+      - GROQ_API_KEY=${GROQ_API_KEY}
+    volumes:
+      - ./data:/app/data
+      - ./configs:/app/configs
+    ports:
+      - "8000:8000"
+    # Keep the container running if you want to exec into it, or just let it run the gateway script and exit
+    # command: tail -f /dev/null
+
+  # Examples of how to deploy additional skills/modes:
+  # 
+  # robustness_checker:
+  #   build: .
+  #   container_name: rag_robustness_checker
+  #   environment:
+  #     - CLIENT_CONFIG_PATH=configs/document_robustness_checker.yaml
+  #     - LAYER3_CONFIG=A
+  #     - LLAMAINDEX_API_KEY=${LLAMAINDEX_API_KEY}
+  #     - GROQ_API_KEY=${GROQ_API_KEY}
+  #
+  # incident_investigator:
+  #   build: .
+  #   container_name: rag_incident_investigator
+  #   environment:
+  #     - CLIENT_CONFIG_PATH=configs/incident_investigator.yaml
+  #     - LAYER3_CONFIG=A
+  #     - LLAMAINDEX_API_KEY=${LLAMAINDEX_API_KEY}
+  #     - GROQ_API_KEY=${GROQ_API_KEY}

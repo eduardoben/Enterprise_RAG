@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RAG Chat</title>
+    <style>
+        body { font-family: system-ui, -apple-system, sans-serif; background-color: #121212; color: #fff; margin: 0; padding: 0; display: flex; flex-direction: column; height: 100vh; }
+        #chat-container { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 15px; }
+        .message { max-width: 80%; padding: 12px 16px; border-radius: 8px; line-height: 1.4; }
+        .user-msg { align-self: flex-end; background-color: #2563eb; }
+        .bot-msg { align-self: flex-start; background-color: #1f2937; }
+        .system-msg { align-self: center; background-color: transparent; color: #9ca3af; font-size: 0.85em; font-style: italic; margin: 5px 0;}
+        #input-container { padding: 20px; background-color: #1a1a1a; display: flex; gap: 10px; border-top: 1px solid #333; }
+        input[type="text"] { flex: 1; padding: 12px; border-radius: 6px; border: 1px solid #333; background-color: #2d2d2d; color: white; outline: none; }
+        button { padding: 12px 24px; background-color: #2563eb; color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; }
+        button:hover { background-color: #1d4ed8; }
+        pre { white-space: pre-wrap; font-family: inherit; margin: 0; }
+    </style>
+</head>
+<body>
+    <div id="chat-container"></div>
+    <div id="input-container">
+        <input type="password" id="api-key" placeholder="API Key" style="width: 150px;">
+        <input type="text" id="user-input" placeholder="Ask about compliance...">
+        <button onclick="sendMessage()">Send</button>
+    </div>
+
+    <script>
+        const chatContainer = document.getElementById('chat-container');
+        let sessionId = null;
+
+        function addMessage(text, type) {
+            const el = document.createElement('div');
+            el.className = `message ${type}`;
+            el.innerHTML = `<pre>${text}</pre>`;
+            chatContainer.appendChild(el);
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+            return el;
+        }
+
+        async function sendMessage() {
+            const input = document.getElementById('user-input');
+            const apiKey = document.getElementById('api-key').value;
+            const message = input.value.trim();
+            if (!message) return;
+            
+            input.value = '';
+            addMessage(message, 'user-msg');
+            const statusEl = addMessage('Processing...', 'system-msg');
+
+            const payload = {
+                message: message,
+                session_id: sessionId
+            };
+
+            try {
+                const response = await fetch('/chat/stream', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-API-Key': apiKey || 'development_key'
+                    },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!response.ok) {
+                    const err = await response.json();
+                    statusEl.innerText = `Error: ${err.detail || response.statusText}`;
+                    return;
+                }
+
+                // Handling SSE
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder("utf-8");
+                let done = false;
+
+                while (!done) {
+                    const { value, done: doneReading } = await reader.read();
+                    done = doneReading;
+                    if (value) {
+                        const chunk = decoder.decode(value);
+                        const lines = chunk.split('\n');
+                        for (let line of lines) {
+                            if (line.startsWith('data: ')) {
+                                try {
+                                    const dataStr = line.substring(6);
+                                    if(dataStr.trim() === '') continue;
+                                    const data = JSON.parse(dataStr);
+                                    
+                                    if (data.event === 'status') {
+                                        statusEl.innerText = data.data;
+                                    } else if (data.event === 'draft') {
+                                        statusEl.innerText = "Drafting complete...";
+                                    } else if (data.event === 'final') {
+                                        statusEl.remove();
+                                        addMessage(data.data, 'bot-msg');
+                                    } else if (data.event === 'error') {
+                                        statusEl.innerText = `Error: ${data.data}`;
+                                    }
+                                } catch (e) {
+                                    console.error('Error parsing SSE data', e, line);
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (error) {
+                statusEl.innerText = `Error: ${error.message}`;
+            }
+        }
+    </script>
+</body>
+</html>

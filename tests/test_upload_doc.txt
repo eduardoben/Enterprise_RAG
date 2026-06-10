@@ -1,0 +1,2 @@
+This is a small test document to verify the upload and ingestion process.
+It contains some text that should be processed by the RAG system.
