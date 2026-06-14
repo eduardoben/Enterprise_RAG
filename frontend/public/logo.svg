@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <!-- Isometric Stacked Diamonds for EnterRAG -->
+  <path d="M60 15 L90 30 L60 45 L30 30 Z" fill="#0284C7" opacity="0.3"/>
+  <path d="M60 50 L90 65 L60 80 L30 65 Z" fill="#0284C7" opacity="0.6"/>
+  <path d="M60 85 L90 100 L60 115 L30 100 Z" fill="#0284C7"/>
+</svg>

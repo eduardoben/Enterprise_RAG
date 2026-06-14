@@ -232,24 +232,7 @@ async def run_pipeline_stream(query: str, scenario: str = None, language: str = 
 
     final_report = await autogen_task
     
-    if language.lower() not in ["en", "english"]:
-        yield json.dumps({"event": "status", "data": f"Translating final report to {language}..."})
-        
-        cfg = RAGConfig.from_env()
-        sk_model = cfg.llm_model if cfg.llm_provider != "GROQ" else "llama-3.3-70b-versatile"
-        from openai import AsyncOpenAI
-        sk_client = AsyncOpenAI(
-            api_key=cfg.nvidia_api_key if cfg.llm_provider == "NVIDIA" else cfg.groq_api_key,
-            base_url="https://integrate.api.nvidia.com/v1" if cfg.llm_provider == "NVIDIA" else "https://api.groq.com/openai/v1",
-        )
-        
-        translation_prompt = f"Translate the following Markdown report into {language}. Keep the Markdown formatting intact:\n\n{final_report}"
-        translated_result = await sk_client.chat.completions.create(
-            model=sk_model,
-            messages=[{"role": "user", "content": translation_prompt}],
-            temperature=0.0
-        )
-        final_report = translated_result.choices[0].message.content
+
 
     yield json.dumps({"event": "status", "data": "Finalizing report..."})
     yield json.dumps({"event": "final", "data": final_report})

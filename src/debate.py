@@ -176,13 +176,18 @@ async def run_adversarial_sandbox(draft_report: str, query: str = "", scenario: 
 Your task is to rewrite the original HR draft to incorporate the valid recommendations from the debate.
 Crucially: If a recommendation asks you to provide information that is NOT in the original draft, IGNORE IT. You must not hallucinate new policies or timelines.
 
+Additionally, analyze the following User Query to determine its primary language. You MUST rewrite the ENTIRE final response so that it is consistently and exclusively in the language of the User Query. Translate any headers, labels, or content that are in a different language into the User Query's language.
+
+User Query:
+{query}
+
 Original Draft:
 {draft_report}
 
 Debate History:
 {debate_history}
 
-Return ONLY the finalized, professional Markdown response. Do not include meta-commentary about the rewrite process."""
+Return ONLY the finalized, professional Markdown response in the detected language. Do not include meta-commentary about the rewrite process."""
 
     try:
         rewrite_response = await client.create(messages=[UserMessage(content=rewrite_prompt, source="user")])

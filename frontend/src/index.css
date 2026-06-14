@@ -1,19 +1,135 @@
 @import "tailwindcss";
 
 @theme {
-  --color-background: #0a0a0a;
-  --color-surface: #171717;
-  --color-surfaceHover: #262626;
-  --color-primary: #3b82f6;
-  --color-primaryHover: #2563eb;
-  --color-textMain: #f5f5f5;
-  --color-textMuted: #a3a3a3;
-  --color-border: #333333;
+  --font-sans: 'Satoshi', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  --ease-out-custom: cubic-bezier(0.23, 1, 0.32, 1);
+  
+  --radius-outer: 2rem;
+  --radius-inner: 1.625rem;
+
+  --color-background: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-surfaceHover: var(--bg-surface-hover);
+  --color-primary: var(--accent-cerulean);
+  --color-primaryHover: var(--accent-cerulean-hover);
+  --color-textMain: var(--text-primary);
+  --color-textMuted: var(--text-secondary);
+  --color-border: var(--border-ghost);
 }
 
 @layer base {
+  :root {
+    --bg-canvas: #F1F5F9;
+    --bg-surface: #FFFFFF;
+    --bg-surface-hover: #E2E8F0;
+    --text-primary: #0F172A;
+    --text-secondary: #475569;
+    --border-ghost: rgb(203 213 225 / 100%);
+    --accent-cerulean: #0284C7;
+    --accent-cerulean-hover: #0369A1;
+  }
+
+  :root.dark {
+    --bg-canvas: #020617;
+    --bg-surface: #0F172A;
+    --bg-surface-hover: #1E293B;
+    --text-primary: #F8FAFC;
+    --text-secondary: #94A3B8;
+    --border-ghost: rgb(51 65 85 / 100%);
+  }
+
   body {
     background-color: var(--color-background);
     color: var(--color-textMain);
+    font-family: var(--font-sans);
+  }
+}
+
+@layer utilities {
+  .starting-style-enter {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+@layer components {
+  /* Custom prose styling to replace @tailwindcss/typography */
+  .prose {
+    color: var(--color-textMain);
+    line-height: 1.6;
+  }
+  .prose p {
+    margin-top: 1.2em;
+    margin-bottom: 1.2em;
+  }
+  .prose p:first-child {
+    margin-top: 0;
+  }
+  .prose p:last-child {
+    margin-bottom: 0;
+  }
+  .prose h1, .prose h2, .prose h3, .prose h4 {
+    color: var(--color-textMain);
+    font-weight: 600;
+    margin-top: 1.5em;
+    margin-bottom: 0.5em;
+    line-height: 1.3;
+  }
+  .prose h1 { font-size: 1.5rem; }
+  .prose h2 { font-size: 1.25rem; }
+  .prose h3 { font-size: 1.125rem; }
+  .prose strong {
+    color: var(--color-textMain);
+    font-weight: 600;
+  }
+  .prose ul {
+    list-style-type: disc;
+    padding-left: 1.625em;
+    margin-top: 1em;
+    margin-bottom: 1em;
+  }
+  .prose ol {
+    list-style-type: decimal;
+    padding-left: 1.625em;
+    margin-top: 1em;
+    margin-bottom: 1em;
+  }
+  .prose li {
+    margin-top: 0.3em;
+    margin-bottom: 0.3em;
+  }
+  .prose a {
+    color: var(--color-primary);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 2px;
+  }
+  .prose a:hover {
+    color: var(--color-primaryHover);
+  }
+  .prose blockquote {
+    border-left: 4px solid var(--color-border);
+    padding-left: 1em;
+    font-style: italic;
+    color: var(--color-textMuted);
+    margin-top: 1.2em;
+    margin-bottom: 1.2em;
+  }
+  .prose table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 1.5em;
+    margin-bottom: 1.5em;
+  }
+  .prose th, .prose td {
+    padding: 0.5em;
+    border: 1px solid var(--color-border);
+  }
+  .prose th {
+    background-color: var(--color-surface);
+    font-weight: 600;
+    text-align: left;
   }
 }

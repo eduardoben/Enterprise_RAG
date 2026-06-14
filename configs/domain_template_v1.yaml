@@ -1,9 +1,22 @@
+# ENTERPRISE RAG SCENARIO TEMPLATE
+# Instructions: This YAML defines the behavior of your RAG scenario.
+# Modify the fields below to customize the AI's analysis and processing.
+
+# 1. Client/Scenario Name
+# Specify a descriptive name for this scenario. This name will be used
+# to identify this configuration.
 client_name: "Generic Domain Template"
 
+# 2. Gateway Prompt
+# The initial prompt that processes the user's raw query before passing
+# it to the specialized domain agents. Keep this high-level.
 gateway:
   prompt: >
     Analyze the user's query and prepare it for processing by the domain-specific agents.
 
+# 3. Crew Agents
+# Define the AI personas that will work on this scenario. Each agent needs
+# a unique id, a role, a specific goal, and a backstory for context.
 crew_agents:
   - id: primary_analyst
     role: "Primary Domain Analyst"
@@ -23,6 +36,9 @@ crew_agents:
       You are the Secondary Reviewer. You provide a second pair of eyes to ensure the 
       primary analysis is robust and well-rounded.
 
+# 4. Crew Tasks
+# Define the sequential tasks the agents will execute. Assign an agent id,
+# describe the task, and specify the expected output.
 crew_tasks:
   - id: primary_analysis_task
     assigned_agent_id: primary_analyst
@@ -33,6 +49,7 @@ crew_tasks:
 
   - id: secondary_review_task
     assigned_agent_id: secondary_reviewer
+    # Tasks can depend on previous tasks using their IDs:
     context_task_ids:
       - primary_analysis_task
     description: >
@@ -50,6 +67,9 @@ crew_tasks:
     expected_output: >
       A structured Markdown draft report.
 
+# 5. Autogen Evaluation and Defense
+# Define the final evaluation debate parameters. Evaluator critiques the draft,
+# Defender improves it based on the critique to form the FINAL DOMAIN REPORT.
 autogen:
   evaluator_name: "Domain_Evaluator"
   evaluator_system: >
