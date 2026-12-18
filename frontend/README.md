@@ -1,73 +1,27 @@
-# React + TypeScript + Vite
+# EnterRAG Frontend (`frontend/`)
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React 19 + TypeScript + Vite web interface for the **Enterprise_RAG** 5-layer pipeline.
 
-Currently, two official plugins are available:
+## Key Features
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- **Real-Time SSE Streaming (`src/components/Chat.tsx`):** Connects to `POST /chat/stream`, updating live pipeline status (`status`, `draft`, `final`, `error`) and rendering Markdown safely via `StreamingMarkdownRenderer.tsx` (`react-markdown` + `remark-gfm` + `DOMPurify`).
+- **Scenario Switcher & YAML Editor (`src/components/Sidebar.tsx`, `src/components/NewScenarioModal.tsx`):** Switch between backend scenarios (`default_client`, `conversational_rag`, `compliance_auditor`, `contract_negotiator`) or prototype/validate custom YAML scenarios in-browser with `js-yaml`.
+  - *Note:* Custom scenarios created in `NewScenarioModal` are currently stored in client-side React state (`customScenarios`) and must also be saved to `configs/<key>.yaml` on the backend to execute via `/chat/stream`.
+- **Knowledge Base Management (`Sidebar.tsx`):** Upload `.pdf`, `.txt`, `.md`, `.csv`, `.docx` files (`POST /api/documents/upload`), inspect LlamaCloud/Pinecone ingestion status (`GET /api/documents`), trigger batch ingestion (`POST /api/documents/ingest`), and delete files (`DELETE /api/documents/{filename}`).
+- **Ephemeral Compliance Audit Upload (`Chat.tsx`):** When `compliance_auditor` is active, upload a file directly into the chat bar (`POST /api/parse_document`) to extract Markdown without indexing it into permanent vector storage.
+- **Bilingual UI & Theme (`src/i18n.ts`, `src/index.css`):** English (`EN`) and Spanish (`ES`) translations via `i18next`, plus dark/light mode toggle.
 
-## React Compiler
+## Development & Build Commands
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+cd frontend
+npm install
+npm run dev      # Starts Vite dev server on http://localhost:5173 (proxies /api and /chat to :8000)
+npm run build    # Type-checks (tsc -b) and builds production bundle
+npm run lint     # Runs ESLint
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+## API Proxy & Auth Notes
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+- `vite.config.ts` proxies `/api/*` and `/chat/*` to `http://127.0.0.1:8000`.
+- `Sidebar.tsx` and `Chat.tsx` currently send `'X-API-Key': 'myAPI'`. Match `RAG_API_KEY=myAPI` (or leave `RAG_API_KEY` unset for dev bypass) when running locally.

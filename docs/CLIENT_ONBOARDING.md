@@ -1,113 +1,83 @@
 # Client Onboarding & Customization Guide
 
-This guide is designed to help teams rapidly deploy the Multi-Agent RAG Pipeline for new clients. It is split into two phases: **Phase 1** provides straightforward, copy-paste instructions for operational teams to spin up new clients, while **Phase 2** details the underlying code architecture for engineers.
+This guide explains how operations teams and engineers customize **Enterprise_RAG** for new business domains using YAML configurations—without modifying the Python orchestration core (`src/`).
 
 ---
 
-## Phase 1: Quick Customization & Deployment (Operations)
+## Phase 1: Creating & Deploying a Domain Scenario (Operations)
 
-To launch a new instance of the architecture for a client, you **do not need to write any Python code**. The entire system is controlled by YAML configurations.
+### Step 1: Create the Scenario YAML
+Copy the boilerplate template into a new file inside `configs/`:
 
-### Step 1: Create the Client Configuration
+```bash
+cp configs/domain_template_v1.yaml configs/my_new_client.yaml
+```
 
-1. Copy the default template:
-   ```bash
-   cp configs/default_client.yaml configs/my_new_client.yaml
-   ```
-2. Open `configs/my_new_client.yaml` and customize the text:
-   - **`gateway.prompt`**: The main directive sent to the system.
-   - **`crew_agents`**: Change the roles, goals, and backstories for the CrewAI extraction agents.
-   - **`crew_tasks`**: Change the descriptions and expected outputs.
-   - **`autogen`**: Modify the system instructions for the final debate phase.
+Customize the five required top-level blocks in `configs/my_new_client.yaml`:
+- **`client_name`**: Human-readable scenario name injected into the Layer 2 intent classifier prompt (`src/routing.py`).
+- **`gateway.prompt`**: Executive instruction used when running the CLI Semantic Kernel gateway (`python -m src.gateway`).
+- **`crew_agents`**: List of specialist agents (`id`, `role`, `goal`, `backstory`). Every agent receives the `Query Enterprise Knowledge Base` tool automatically.
+- **`crew_tasks`**: Sequential tasks (`id`, `assigned_agent_id`, optional `context_task_ids`, `description`, `expected_output`). Include `{user_query}` where the user's question or uploaded document text should be injected.
+- **`autogen`**: Adversarial debate pair (`evaluator_name`, `evaluator_system`, `defender_name`, `defender_system`, `task_prompt`). Use `{crewai_draft}` and `{user_query}` placeholders inside `task_prompt`.
 
-### Step 2: Set Up Environment Variables
+> **UI Tip:** You can prototype and validate YAML syntax in the frontend via the **New** button (`NewScenarioModal`), then save the validated YAML into `configs/<scenario_key>.yaml` on the backend so `RAGConfig.from_env(scenario=...)` can load it persistently.
 
-Create a `.env` file in the root directory. Make sure you point the `CLIENT_CONFIG_PATH` to the YAML file you just created.
+### Step 2: Configure Environment Variables
+Copy `.env.example` to `.env` and point `CLIENT_CONFIG_PATH` to your YAML file:
 
 ```env
 CLIENT_CONFIG_PATH=configs/my_new_client.yaml
-PINECONE_CREW_INDEX_NAME=my-new-client-knowledge
-
-# API Keys
+LAYER3_CONFIG=A
+LLM_PROVIDER=GROQ
 RAG_API_KEY=your_secure_api_key_here
-LLAMAINDEX_API_KEY=llx-...
-GOOGLE_GENAI_API_KEY=AIza...
-PINECONE_API_KEY=pc-...
 GROQ_API_KEY=gsk_...
-
-# Optional Performance Controls
-RAG_FREE_TIER_MODE=true
-RAG_ENABLE_DEDUP=true
-LLAMAPARSE_TIER="cost_effective"
+LLAMAINDEX_API_KEY=llx-...
 ```
 
-### Step 3: Local Testing (Docker Compose)
+### Step 3: Local Verification (Docker Compose)
+```bash
+docker-compose up --build client_default
+```
+Once running on port `8000`:
+- **Swagger UI:** `http://localhost:8000/docs`
+- **Fallback HTML Chat:** `http://localhost:8000/ui/index.html`
+- **SSE Endpoint:** `POST http://localhost:8000/chat/stream` with header `X-API-Key: <RAG_API_KEY>` and body `{"message": "...", "scenario": "my_new_client"}`
 
-Before deploying to the cloud, verify that your client configuration works locally.
+### Step 4: Containerized Production Deployment (e.g., Google Cloud Run)
+Before building a production container image:
+- Ensure `data/` remains **excluded** (keep `COPY data/ ./data/` out of `Dockerfile` and maintain `.dockerignore` so private documents and `rag_sessions.db` are never baked into images).
+- Pass secrets via secret manager / environment flags rather than `.env` files inside the image.
 
-1. Ensure Docker Desktop is running.
-2. Build and run the specific client container:
-   ```bash
-   docker-compose up --build client_default
-   ```
-3. The API will start on port 8000. You can interact with it in three ways:
-   - **Swagger Docs:** `http://localhost:8000/docs`
-   - **Chat UI:** `http://localhost:8000/ui/index.html` (Enter your `RAG_API_KEY` to test the streaming pipeline).
-   - **REST API:** POST to `http://localhost:8000/chat/stream` with headers `{"X-API-Key": "your_key"}`.
+Example Google Cloud Run deployment:
+```bash
+gcloud auth login
+gcloud config set project YOUR_PROJECT_ID
+gcloud builds submit --tag gcr.io/YOUR_PROJECT_ID/rag-client-api
 
-### Step 4: Production Deployment (Google Cloud Run Serverless)
-
-Because the application is completely containerized and stateless, deploying to a Serverless platform like Google Cloud Run is the most cost-effective and scalable approach (scaling to zero when not in use).
-
-1. **Authenticate with Google Cloud:**
-   ```bash
-   gcloud auth login
-   gcloud config set project YOUR_PROJECT_ID
-   ```
-2. **Build and push the Docker image:**
-   ```bash
-   gcloud builds submit --tag gcr.io/YOUR_PROJECT_ID/rag-client-api
-   ```
-3. **Deploy to Cloud Run:**
-   ```bash
-   gcloud run deploy rag-client-api \
-     --image gcr.io/YOUR_PROJECT_ID/rag-client-api \
-     --set-env-vars CLIENT_CONFIG_PATH=configs/my_new_client.yaml,RAG_API_KEY=super_secret,GROQ_API_KEY=gsk_... \
-     --platform managed \
-     --region us-central1 \
-     --allow-unauthenticated
-   ```
-*(Note: Be sure to pass all required API keys from your `.env` to the `--set-env-vars` flag).*
+gcloud run deploy rag-client-api \
+  --image gcr.io/YOUR_PROJECT_ID/rag-client-api \
+  --set-env-vars CLIENT_CONFIG_PATH=configs/my_new_client.yaml,LAYER3_CONFIG=A,LLM_PROVIDER=GROQ \
+  --platform managed \
+  --region us-central1 \
+  --allow-unauthenticated
+```
+*(Configure `RAG_API_KEY`, `GROQ_API_KEY`, `LLAMAINDEX_API_KEY`, and any Layer 3 keys via `--set-secrets` or `--set-env-vars`.)*
 
 ---
 
-## Phase 2: Deep Architecture & Inner Workings (Engineering)
+## Phase 2: How the YAML Templating Engine Works (Engineering)
 
-This section explains how the templating engine processes the YAML files to dynamically inject behaviors into the orchestrator frameworks.
+### 1. Configuration Resolution (`src/config.py`)
+When `RAGConfig.from_env(scenario=...)` executes:
+- If `scenario` is passed (for example via `ChatRequest.scenario`), it resolves `configs/<scenario>.yaml`.
+- Otherwise, it reads `CLIENT_CONFIG_PATH` (defaulting to `configs/conversational_rag.yaml`).
+- `yaml.safe_load()` parses the file into `config.client_config`.
 
-### The Templating Engine & API (`src/config.py` & `src/api/main.py`)
+### 2. Dynamic Layer 4 Compilation (`src/crew_analysis.py`)
+- `_build_agents(llm, config)` iterates over `crew_agents`, instantiating `crewai.Agent` objects keyed by `id` (`max_iter=3`, `allow_delegation=False`, tool=`query_enterprise_knowledge`).
+- `_build_tasks(agents_dict, config, query)` iterates over `crew_tasks`, links `context_task_ids` to previously built `Task` instances, and replaces `{user_query}` in `description` and `expected_output`.
 
-The core of the templating system resides in the `RAGConfig` class. When the system initializes, `RAGConfig.from_env()` reads the `CLIENT_CONFIG_PATH` environment variable.
-It uses `pyyaml` to parse the file into a Python dictionary, which is attached to the config object as `client_config`.
-
-The system is exposed via **FastAPI** (`src/api/main.py`), utilizing SQLite + SQLAlchemy to maintain state across requests. Authentication is handled via the `X-API-Key` header mapped to `RAG_API_KEY`.
-
-### Dynamic Layer 4: CrewAI (`src/crew_analysis.py`)
-
-In traditional CrewAI setups, `Agent` and `Task` objects are hardcoded in Python. To make the architecture scalable:
-1. `_build_agents(llm, config)` iterates through the `crew_agents` list in the YAML. It dynamically instantiates `Agent` objects and maps them to a dictionary using their `id`.
-2. `_build_tasks(agents_dict, config)` iterates through the `crew_tasks` list. It assigns the dynamically created agents to their respective tasks using the `assigned_agent_id` reference.
-3. The engine automatically links sequential contexts using the `context_task_ids` array from the YAML.
-
-### Dynamic Layer 5: AutoGen (`src/debate.py`)
-
-AutoGen relies heavily on highly specific system messages to dictate the rules of the debate.
-1. `_get_autogen_config()` fetches the `autogen` dictionary from the active YAML config.
-2. The `AssistantAgent` constructors dynamically pull their `system_message` strings from the configuration rather than hardcoded global variables.
-3. The initial trigger prompt (`task_prompt`) is constructed using string replacement (`{crewai_draft}`), allowing the Operations team to define exactly how the AutoGen debate begins without touching the execution logic.
-
-### Modularity and Future Scaling
-
-By decoupling the LLM calls (Groq API, Google API) from the business logic (YAML), this architecture supports **Multi-Tenancy via Instantiation**:
-- You can host 50 different clients by deploying 50 Cloud Run containers, each referencing a different YAML file and isolated Vector Index.
-- Updating the base Python engine (e.g., upgrading to a new LangGraph version) automatically applies the upgrade to all clients upon rebuilding the Docker image, without overwriting their custom prompts.
+### 3. Dynamic Layer 5 Adversarial Debate (`src/debate.py`)
+- `_get_autogen_config(scenario)` extracts the `autogen` block.
+- Instantiates two `AssistantAgent` instances (`evaluator_name`, `defender_name`) inside an AutoGen v0.4 `RoundRobinGroupChat` (`MAX_DEBATE_TURNS = 1`).
+- Replaces `{crewai_draft}` and `{user_query}` in `task_prompt`, runs the debate stream, and executes a final grounded `client.create()` rewrite step that applies valid feedback without inventing ungrounded facts and aligns output language with the user's query.

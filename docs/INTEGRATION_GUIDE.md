@@ -1,145 +1,161 @@
 # RAG System Integration Guide
 
-![Cloud-First Free-Tier Enterprise Agentic Architecture](image.png)
+![Cloud-First Free-Tier Enterprise Agentic Architecture](assets/image.png)
 
-## Overview
+## 1. Overview
 
-This Multi-Agent RAG system leverages **Groq Cloud** for high-speed inference, **LlamaParse** for layout-aware PDF parsing, and **Google AI Studio** for native text embeddings. The architecture operates entirely on a **zero-cost** cloud tier.
+This platform provides a containerized FastAPI backend, a Semantic Kernel CLI gateway, and a React + TypeScript SSE frontend backed by free-tier-friendly cloud services (**Groq**, **NVIDIA NIM**, **Google AI Studio**, **LlamaCloud / LlamaParse**, and **Pinecone Serverless**).
 
-### Cost Breakdown & Quota Safety
-- **Groq Cloud API**: Free tier (30 RPM per model)
-- **LlamaParse**: 10,000 free credits/month (sufficient for ~2000 complex PDFs)
-- **Google AI Embeddings**: 100,000 tokens/month free tier
-- **Pinecone Serverless**: Managed vector index (serverless free tier)
-- **Total Monthly Cost**: $0
-*(Note: Built-in document deduplication, batched embeddings, and rate-limiting ensure you never hit API quotas or waste LlamaParse credits).*
+### Free-Tier Quota & Resilience Features
+- **LlamaCloud Deduplication (`CONFIG_A`):** Queries `list_pipeline_documents` before batch-upserting so existing documents are not re-indexed.
+- **Local Markdown Caching (`CONFIG_B` / `CONFIG_C`):** `LlamaParseDocumentLoader` caches parsed output in `<dir>/.llamaparse_cache/<filename>.md` (and supports manual `<stem>.md` overrides) to avoid re-spending LlamaParse credits.
+- **Batched Embeddings & Key Rotation:** `GoogleAIEmbedModel` batches texts (`EMBEDDING_BATCH_SIZE=5`), throttles requests (`EMBEDDING_RPM_LIMIT=14`), applies exponential backoff on 429s, and rotates through `GOOGLE_GENAI_API_KEYS` automatically when a key hits quota.
 
-## Components
+---
 
-### 1. **API & Enterprise Gateway** (`src/api/main.py` & `src/gateway.py`)
-- Exposes a FastAPI application with synchronous and Server-Sent Events (SSE) streaming endpoints.
-- Maintains session history securely via SQLite.
-- Wraps the entire multi-agent flow as a Semantic Kernel plugin via an async generator.
+## 2. Environment Variables Reference
 
-### 2. **State Machine Router** (`src/routing.py`)
-- LangGraph-based router that evaluates the intent of queries.
-- Runs inputs through a guardrail to enforce PII/security checks.
+Copy `.env.example` to `.env` in the repository root.
 
-### 3. **Data Engine & Ingestion Pipeline** (`src/ingestion.py` & `src/document_tracker.py`)
-- Intelligent document deduplication using SHA-256 manifest to skip unchanged files.
-- Integrates `LlamaParseDocumentLoader` to handle complex PDF, DOCX, and CSV layouts into clean Markdown. Support multiple quality tiers (`cost_effective`, `agentic`, `agentic_plus`).
-- Embeds documents in batches and upserts to Pinecone.
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `LAYER3_CONFIG` | `A` | `A` (LlamaCloud Managed), `B` (LlamaParse + Google Embeddings + Pinecone), or `C` (LlamaParse + Ollama + Pinecone) |
+| `CLIENT_CONFIG_PATH` | `configs/conversational_rag.yaml` | Default YAML scenario path when no `scenario` parameter is passed |
+| `RAG_DATA_DIR` | `./data` | Local directory for uploaded/staged documents |
+| `RAG_API_KEY` | *(unset → dev mode)* | Expected `X-API-Key` header value. Note: React UI currently sends `myAPI` |
+| `DATABASE_URL` | `sqlite:///./data/rag_sessions.db` | SQLAlchemy database URL for conversation sessions |
+| `LLM_PROVIDER` | `GROQ` | `GROQ`, `NVIDIA`, or `GOOGLE_AI` |
+| `LLM_MODEL` | Provider-dependent | Overrides default model (`llama-3.3-70b-versatile`, `nvidia/nemotron-3-ultra-550b-a55b`, `models/gemma-4-31b-it`) |
+| `GROQ_API_KEY` | — | Required when `LLM_PROVIDER=GROQ` (or as L1/L2 fallback when `LLM_PROVIDER=GOOGLE_AI`) |
+| `NVIDIA_API_KEY` | — | Required when `LLM_PROVIDER=NVIDIA` |
+| `LLAMAINDEX_API_KEY` | — | Required for LlamaCloud (`CONFIG_A`), LlamaParse (`CONFIG_B`/`C`), and `/api/parse_document` |
+| `LLAMACLOUD_PIPELINE_NAME` | `enterprise-pipeline` | Target LlamaCloud pipeline/index name |
+| `LLAMACLOUD_PROJECT_NAME` | `Default` | Target LlamaCloud project name (`from_env()` defaults to `Test` if unset) |
+| `LLAMACLOUD_PROJECT_ID` | *(optional)* | Optional LlamaCloud project UUID |
+| `GOOGLE_GENAI_API_KEY` | — | Google AI Studio key (supports single key or comma-separated list) |
+| `GOOGLE_GENAI_API_KEYS` | *(optional)* | Comma-separated pool of Google AI keys for automatic rotation |
+| `PINECONE_API_KEY` | — | Required when `LAYER3_CONFIG=B` or `C` |
+| `PINECONE_INDEX_NAME` | `enterprise-index` | Pinecone Serverless index name |
+| `OLLAMA_MODEL` | `nomic-embed-text` | Ollama embedding model (`LAYER3_CONFIG=C`) |
+| `RAG_FREE_TIER_MODE` | `true` | Enables conservative RPM throttling (`false` disables embedding throttling and increases LlamaParse workers) |
+| `LLAMAPARSE_TIER` | `cost_effective` | `cost_effective`, `agentic`, or `agentic_plus` |
+| `LLAMAPARSE_LANGUAGE` | `es` | Document OCR/parsing language hint |
+| `LLAMAPARSE_FILE_DELAY` | `2.0` | Delay (seconds) between LlamaParse file uploads |
+| `LLAMAPARSE_NUM_WORKERS` | `2` | Concurrent LlamaParse workers (capped at 5 in loader) |
+| `EMBEDDING_BATCH_SIZE` | `5` | Texts per Google `embed_content` API call |
+| `EMBEDDING_RPM_LIMIT` | `14` | Max embedding requests/minute (`0` = unlimited) |
+| `EMBEDDING_MAX_RETRIES` | `3` | Retry attempts on quota/429 errors |
 
-### 4. **Google AI Embeddings** (`src/embeddings/google_embeddings.py`)
-- Generates 3072-dimensional dense vectors using `gemini-embedding-001`.
-- Native batch embedding with configurable RPM rate limiting and exponential back-off to stay within free-tier quotas.
+---
 
-### 5. **Agentic Workforces** (`src/crew_analysis.py` & `src/debate.py`)
-- CrewAI agents extract facts and generate draft reports.
-- AutoGen agents run adversarial stress-tests to finalize the report.
+## 3. REST & SSE API Reference (`src/api/main.py`)
 
-## Setup Instructions
+Authentication uses header `X-API-Key` (`src/api/auth.py`). When `RAG_API_KEY` is unset, authentication enters development bypass mode (`"development_key"`).
 
-### 1. Install Dependencies
+### `GET /health`
+Returns `{"status": "ok"}`. No auth required.
+
+### `POST /chat`
+Synchronous execution of the full multi-agent pipeline.
+- **Request Body (`ChatRequest`):**
+  ```json
+  {
+    "message": "What is the employee offboarding procedure?",
+    "scenario": "conversational_rag",
+    "session_id": "optional-uuid",
+    "history": [{"role": "user", "content": "..."}],
+    "language": "en"
+  }
+  ```
+- **Response (`ChatResponse`):**
+  ```json
+  {
+    "session_id": "generated-or-provided-uuid",
+    "response": "# FINAL HR RESPONSE\n..."
+  }
+  ```
+
+### `POST /chat/stream`
+Streams real-time pipeline progress using Server-Sent Events (`EventSourceResponse`).
+- **Request Body:** Same `ChatRequest` schema as `/chat`.
+- **SSE Events:** Each event has `event: message` and `data: <JSON string>`:
+  - `{"event": "status", "data": "..."}` — Router, CrewAI step callbacks, and AutoGen debate turn previews.
+  - `{"event": "draft", "data": "..."}` — Full Markdown draft produced by CrewAI before AutoGen critique.
+  - `{"event": "final", "data": "..."}` — Final grounded Markdown report after AutoGen debate & editor rewrite.
+  - `{"event": "error", "data": "..."}` — Returned if Layer 2 guardrails block the query or an exception occurs.
+
+### `POST /api/parse_document`
+Multipart file upload (`file`) parsed ephemerally via LlamaParse (`result_type="markdown"`) without indexing into vector storage. Used by the frontend in `compliance_auditor` mode.
+- **Response:** `{"filename": "contract.pdf", "text": "<parsed markdown>"}`
+
+### `GET /api/documents`
+Lists `.pdf`, `.txt`, `.md`, `.csv`, `.docx` files in `RAG_DATA_DIR` alongside their ingestion status (`SUCCESS`, `PROCESSING`, `ERROR`, `PENDING`, or `PENDING_UPLOAD`) from LlamaCloud (`CONFIG_A`) or Pinecone (`CONFIG_B`/`C`).
+
+### `POST /api/documents/upload`
+Uploads a multipart `file` into `RAG_DATA_DIR`.
+
+### `POST /api/documents/ingest`
+Triggers `build_ingestion_pipeline()` synchronously to parse and index pending documents in `RAG_DATA_DIR`.
+
+### `DELETE /api/documents/{filename}`
+Deletes the local file in `RAG_DATA_DIR` and, when `LAYER3_CONFIG=A`, deletes the matching document from the active LlamaCloud pipeline.
+
+---
+
+## 4. Setup & Running Locally
+
+### Backend Setup
 ```bash
 python -m venv .rag_env
-.rag_env\Scripts\activate     # On Windows
-# source .rag_env/bin/activate # On Mac/Linux
+# Windows: .rag_env\Scripts\activate
+# macOS/Linux: source .rag_env/bin/activate
 
 pip install -r requirements.txt
-pip install pinecone-client llama-parse autogen-agentchat~=0.4 autogen-ext[openai]~=0.4 crewai[tools] langgraph fastapi uvicorn sqlalchemy sse-starlette
+pip install fastapi uvicorn sqlalchemy sse-starlette nest_asyncio python-multipart pinecone-client llama-parse llama-cloud-services "autogen-agentchat~=0.4" "autogen-ext[openai]~=0.4" "crewai[tools]" langgraph pyyaml
+
+uvicorn src.api.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir src
 ```
 
-### 2. Configure API Keys
-Update `.env` with your API keys, Pinecone settings, and performance configs:
-
-```env
-RAG_API_KEY=your_secure_api_key_here
-LLAMAINDEX_API_KEY=llx-...
-GOOGLE_GENAI_API_KEY=AIza...
-PINECONE_API_KEY=pc-...
-GROQ_API_KEY=gsk_...
-PINECONE_INDEX_NAME=enterprise-index
-LAYER3_CONFIG=A
-CLIENT_CONFIG_PATH=configs/default_client.yaml
-
-# Optional Performance & Quota Controls (defaults shown)
-RAG_FREE_TIER_MODE=true
-RAG_ENABLE_DEDUP=true
-LLAMAPARSE_TIER="cost_effective"
-```
-
-### 3. Prepare PDF Data
+### Frontend Setup (`frontend/`)
 ```bash
-mkdir -p data
-# Place your PDF files in ./data/
+cd frontend
+npm install
+npm run dev
 ```
+Vite proxies `/api` and `/chat` requests to `http://127.0.0.1:8000` (configured in `frontend/vite.config.ts`).
 
-### 4. Run Ingestion (Populating Knowledge Base)
+### Programmatic Ingestion Example
 ```python
 from src.ingestion import build_ingestion_pipeline
 
-# Automatic: Uses LlamaParse + Google AI
 index = build_ingestion_pipeline(data_dir="./data")
 ```
 
-### 5. Run the End-to-End API
-```bash
-uvicorn src.api.main:app --host 0.0.0.0 --port 8000
-```
-Then navigate to http://localhost:8000/ui/index.html to test the UI.
+---
 
-## Testing
+## 5. Verification & Testing
 
-Run the integration tests:
+Run the integration test script (requires valid API keys in `.env`):
 ```bash
 python -m tests.test_integration
 ```
+Tests executed: `Imports`, `Configuration`, `Google Embeddings`, `LlamaParse Loader`, `Full Pipeline`, and `Upload and Processing`.
 
-Expected output:
-```
-✓ PASS: Imports
-✓ PASS: Configuration
-✓ PASS: Google Embeddings
-✓ PASS: LlamaParse Loader
-✓ PASS: Full Pipeline
-✓ All tests passed!
-```
+---
 
-## API Keys
+## 6. Obtaining Provider API Keys
 
-### Get Groq API Key
-1. Go to https://console.groq.com/
-2. Sign up / Log in
-3. Go to API Keys and create a new key
-4. Add to `.env`: `GROQ_API_KEY=...`
+- **Groq:** [https://console.groq.com/](https://console.groq.com/) → `GROQ_API_KEY`
+- **NVIDIA NIM:** [https://build.nvidia.com/](https://build.nvidia.com/) → `NVIDIA_API_KEY`
+- **LlamaCloud / LlamaParse:** [https://cloud.llamaindex.ai/](https://cloud.llamaindex.ai/) → `LLAMAINDEX_API_KEY`
+- **Google AI Studio:** [https://aistudio.google.com/](https://aistudio.google.com/) → `GOOGLE_GENAI_API_KEY`
+- **Pinecone:** [https://app.pinecone.io/](https://app.pinecone.io/) → `PINECONE_API_KEY`
 
-### Get LlamaParse API Key
-1. Go to https://cloud.llamaindex.ai/
-2. Sign up / Log in
-3. Get your API key from the dashboard
-4. Add to `.env`: `LLAMAINDEX_API_KEY=...`
+---
 
-### Get Google API Key (for embeddings)
-1. Go to https://ai.google.dev/
-2. Click "Get API Key"
-3. Create a new API key
-4. Add to `.env`: `GOOGLE_GENAI_API_KEY=...`
+## 7. Troubleshooting
 
-## Troubleshooting
-
-### "ModuleNotFoundError"
-- Make sure you are running commands with `python -m src.<module>` or from inside your activated virtual environment (`.rag_env\Scripts\python.exe`).
-
-### "API key not found"
-- Check `.env` file exists in working directory.
-
-### "Rate Limit Exceeded"
-- Groq's free tier has a 30 RPM limit. Wait a minute and try again.
-
-## Support
-
-- **LlamaParse Docs**: https://docs.llamaindex.ai/en/stable/modules/data_loaders/parsers/llamaparse.html
-- **Google AI Docs**: https://ai.google.dev/tutorials/python_quickstart
-- **CrewAI**: https://docs.crewai.com/
-- **AutoGen**: https://microsoft.github.io/autogen/0.2/
+- **`ModuleNotFoundError: No module named 'src'`:** Run commands from the repository root using module notation (`python -m src.gateway`, `python -m tests.test_integration`, `uvicorn src.api.main:app`).
+- **`401 Unauthorized` from React UI:** Ensure `RAG_API_KEY` in `.env` is either unset (dev bypass) or set to `myAPI` to match the current header in `frontend/src/components/Chat.tsx` and `Sidebar.tsx`.
+- **`FileNotFoundError: Configuration file not found`:** Ensure the `scenario` parameter matches a `<scenario>.yaml` file inside `configs/`. Note that scenarios created in the UI `NewScenarioModal` are currently in-memory only unless saved into `configs/`.
+- **Rate Limit (`429`) Errors:** Groq free tier allows ~30 RPM per model, and Google AI Studio enforces per-project RPM/TPM limits. Add multiple Google keys to `GOOGLE_GENAI_API_KEYS` or set `RAG_FREE_TIER_MODE=true`.

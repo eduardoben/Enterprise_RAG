@@ -1,139 +1,92 @@
-# RAG System: Quick Reference
+# Enterprise RAG — Quick Reference
 
-## What's New
+## Module & File Map
 
-| Component | What | Where |
-|-----------|------|-------|
-| **Gateway** | Semantic Kernel orchestration | `src/gateway.py` |
-| **Router** | LangGraph State Machine | `src/routing.py` |
-| **Parser** | Layout-aware PDF/DOCX/CSV parsing | `src/parsers/llamaparse_loader.py` |
-| **Embeddings** | Google AI batch embeddings | `src/embeddings/google_embeddings.py` |
-| **Pipeline** | Batched ingestion flow | `src/ingestion.py` |
-| **Tracker** | Document deduplication | `src/document_tracker.py` |
-| **CrewAI** | Role-based specialist tasks | `src/crew_analysis.py` |
-| **AutoGen** | Adversarial Debate loop | `src/debate.py` |
-| **Configs** | 8 Domain-specific Skills | `configs/*.yaml` |
-| **Tests** | Validation test suite | `tests/test_integration.py` |
-| **Examples** | Usage demonstrations | `examples/examples.py` |
+| Component | Purpose | Location |
+| :--- | :--- | :--- |
+| **Config Loader** | Env vars, provider enums, YAML scenario loader | [`src/config.py`](../src/config.py) |
+| **Gateway (L1)** | Semantic Kernel plugin + SSE `run_pipeline_stream()` | [`src/gateway.py`](../src/gateway.py) |
+| **FastAPI App (L1)** | REST/SSE endpoints, auth, SQLite session state | [`src/api/main.py`](../src/api/main.py) |
+| **Router (L2)** | LangGraph intent classifier & PII guardrails | [`src/routing.py`](../src/routing.py) |
+| **Data Engine (L3)** | LlamaCloud (`A`) / LlamaParse + Pinecone (`B`, `C`) | [`src/ingestion.py`](../src/ingestion.py) |
+| **Parser (L3)** | LlamaParse wrapper with `.llamaparse_cache/` | [`src/parsers/llamaparse_loader.py`](../src/parsers/llamaparse_loader.py) |
+| **Embeddings (L3)** | Google AI batched embeddings + key rotation | [`src/embeddings/google_embeddings.py`](../src/embeddings/google_embeddings.py) |
+| **Workforce (L4)** | Dynamic CrewAI agents, sequential tasks, retriever tool | [`src/crew_analysis.py`](../src/crew_analysis.py) |
+| **Sandbox (L5)** | AutoGen v0.4 debate + grounded editor rewrite | [`src/debate.py`](../src/debate.py) |
+| **Scenarios** | 9 YAML domain configurations | [`configs/`](../configs/) |
+| **Frontend** | React 19 + TypeScript + Tailwind + i18next UI | [`frontend/`](../frontend/) |
+| **Tests** | End-to-end integration test runner | [`tests/test_integration.py`](../tests/test_integration.py) |
 
-## Quick Start
+---
 
-### 1. Verify Setup
+## Common Commands
+
 ```bash
-python -m tests.test_integration
-# Expected: All tests pass ✓
-```
+# Start FastAPI backend
+uvicorn src.api.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir src
 
-### 2. Add PDFs
-```bash
-mkdir -p data
-# Copy your PDFs to ./data/
-```
+# Start React frontend (dev server on :5173)
+cd frontend && npm run dev
 
-### 3. Run Ingestion (Layer 3)
-```python
-from src.ingestion import build_ingestion_pipeline
-index = build_ingestion_pipeline()
-```
+# Build & lint frontend
+cd frontend && npm run build && npm run lint
 
-### 4. Run Full Pipeline (Layer 1 Gateway)
-```bash
+# Run Semantic Kernel CLI Gateway
 python -m src.gateway
-```
 
-## Configuration
+# Run integration tests
+python -m tests.test_integration
 
-### Default Configuration
-```python
-# Automatic - uses free tier services
-from src.ingestion import build_ingestion_pipeline
-index = build_ingestion_pipeline(data_dir="./data")
-```
-
-### Custom Config
-```python
-from src.config import RAGConfig, ParserType, EmbeddingProvider
-
-config = RAGConfig(
-    parser=ParserType.LLAMAPARSE,
-    embeddings=EmbeddingProvider.GOOGLE_AI
-)
-```
-
-## Costs
-- **Groq Cloud (LLM)**: Free tier (llama-3.1-8b, llama-3.3-70b)
-- **LlamaParse**: 10,000 free credits/month (~2,000 PDFs)
-- **Google Embeddings**: 100,000 free tokens/month
-- **Total**: **$0/month**
-
-## Key Models
-- **Gateway / Router LLM**: `llama-3.1-8b-instant`
-- **Agents LLM**: `llama-3.3-70b-versatile`
-- **Embeddings**: `models/gemini-embedding-001` (3072-dim)
-- **Parser**: LlamaParse API (layout-aware)
-- **Storage**: Pinecone Serverless (managed vector index)
-
-## API Keys Required
-```env
-LLAMAINDEX_API_KEY=llx-...
-GOOGLE_GENAI_API_KEY=...
-GROQ_API_KEY=gsk_...
-```
-
-Also required for vector storage:
-```env
-PINECONE_API_KEY=...
-PINECONE_INDEX_NAME=compliance-docs
-PINECONE_CREW_INDEX_NAME=enterprise-knowledge
-
-# Optional configurations
-RAG_FREE_TIER_MODE=true
-RAG_ENABLE_DEDUP=true
-LLAMAPARSE_TIER="cost_effective"
-```
-
-## File Structure
-```text
-├── src/
-│   ├── config.py                   ← Configuration
-│   ├── gateway.py                  ← Enterprise Gateway
-│   ├── routing.py                  ← Router
-│   ├── ingestion.py                ← Batched Ingestion Pipeline
-│   ├── document_tracker.py         ← Deduplication tracker
-│   ├── crew_analysis.py            ← CrewAI workforce
-│   ├── debate.py                   ← AutoGen adversarial
-│   ├── parsers/llamaparse_loader.py← PDF parsing
-│   └── embeddings/google_embeddings.py ← Embeddings
-├── tests/test_integration.py       ← Integration Tests
-├── examples/examples.py            ← Examples
-├── ARCHITECTURE.md                 ← Architecture Docs
-└── INTEGRATION_GUIDE.md            ← Full setup docs
-```
-
-## Common Tasks
-
-### Check Embedding Dimension
-```python
-from src.embeddings.google_embeddings import GoogleAIEmbedModel
-model = GoogleAIEmbedModel()
-print(model.embed_dim)  # 3072
-```
-
-### Direct Document Parsing
-```python
-from src.parsers.llamaparse_loader import LlamaParseDocumentLoader
-loader = LlamaParseDocumentLoader()
-docs = loader.load_data("./data")
-```
-
-### List Available Google AI Models
-```bash
+# List Google AI embedding models
 python -m examples.check_models
+
+# Run Docker Compose stack
+docker-compose up --build client_default
 ```
 
-## Status
+---
 
-✓ All orchestrator components integrated
-✓ All tests passing
-✓ Production ready
-✓ Zero cost operation
+## Layer 3 Mode Cheat Sheet (`LAYER3_CONFIG`)
+
+| Value | Ingestion & Storage | Required Keys |
+| :--- | :--- | :--- |
+| `A` *(default)* | LlamaCloud Managed Pipeline (`LlamaCloudIndex`, hybrid + rerank) | `LLAMAINDEX_API_KEY` |
+| `B` | LlamaParse + Google `gemini-embedding-001` (3072-dim) + Pinecone | `LLAMAINDEX_API_KEY`, `GOOGLE_GENAI_API_KEY` (or `GOOGLE_GENAI_API_KEYS`), `PINECONE_API_KEY` |
+| `C` | LlamaParse + Ollama `nomic-embed-text` + Pinecone | `LLAMAINDEX_API_KEY`, `PINECONE_API_KEY`, local Ollama |
+
+---
+
+## YAML Scenario Contract (`configs/*.yaml`)
+
+```yaml
+client_name: "Scenario Display Name"
+gateway:
+  prompt: "..."
+crew_agents:
+  - id: primary_analyst
+    role: "..."
+    goal: "..."
+    backstory: "..."
+crew_tasks:
+  - id: task_1
+    assigned_agent_id: primary_analyst
+    context_task_ids: []
+    description: "... {user_query} ..."
+    expected_output: "..."
+autogen:
+  evaluator_name: "Evaluator"
+  evaluator_system: "..."
+  defender_name: "Defender"
+  defender_system: "..."
+  task_prompt: "... {user_query} ... {crewai_draft} ..."
+```
+
+---
+
+## Related Docs
+
+- [README.md](../README.md) — Project overview & quick start
+- [AGENTS.md](../AGENTS.md) — AI agent guide & codebase invariants
+- [ARCHITECTURE.md](ARCHITECTURE.md) — 5-layer architecture & sequence diagrams
+- [INTEGRATION_GUIDE.md](INTEGRATION_GUIDE.md) — Full API, SSE & environment variable reference
+- [CLIENT_ONBOARDING.md](CLIENT_ONBOARDING.md) — Scenario creation & Cloud Run deployment

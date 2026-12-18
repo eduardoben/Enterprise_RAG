@@ -1,4 +1,6 @@
-# Design System: HectisAI Landing Page
+# Design System: EnterRAG Web Interface
+
+> Note: Frontend UI/UX specification (originally drafted under the working title *HectisAI Landing Page*) guiding the styling, typography, color tokens, and motion rules of [`frontend/`](../frontend/).
 
 ## 1. Visual Theme & Atmosphere
 A restrained, gallery-airy interface with confident asymmetric layouts and fluid spring-physics motion. The atmosphere is clinical yet warm — like a well-lit architecture studio. It emphasizes high-agency, clarity, and deliberate spatial zoning without clutter or AI clichés.
