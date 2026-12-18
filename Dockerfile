@@ -19,7 +19,6 @@ RUN pip install --no-cache-dir pinecone-client llama-parse autogen-agentchat~=0.
 # Copy the application code
 COPY src/ ./src/
 COPY configs/ ./configs/
-COPY data/ ./data/
 
 # Set Python path to find the src module
 ENV PYTHONPATH=/app
