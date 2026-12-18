@@ -25,7 +25,15 @@ dist/
 Thumbs.db
 .DS_Store
 .env
+.env.*
+!.env.example
 .env.backup
 
 .agents
-data
+data/
+*.db
+*.sqlite
+*.sqlite3
+*.pem
+*.key
+secrets.*
